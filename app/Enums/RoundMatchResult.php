@@ -26,6 +26,15 @@ enum RoundMatchResult: string
         return $this === self::DRAW ? 'Unentschieden' : $this->value;
     }
 
+    public function toMatchPoints(): array
+    {
+        return match ($this) {
+            self::TWOZERO, self::TWOONE => [3, 0],
+            self::ZEROTWO, self::ONETWO => [0, 3],
+            self::DRAW => [1, 1],
+        };
+    }
+
     public function toPoints(): array
     {
         return match ($this) {

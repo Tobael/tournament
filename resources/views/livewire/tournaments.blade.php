@@ -19,7 +19,7 @@
                     <x-set-visual :code="$tournament->set_code" :name="$tournament->set_name" :context="'card-'.$tournament->id" />
                 @endif
                 <a class="event-title" href="{{ route('tournament', $tournament) }}" wire:navigate>{{ $tournament->name }}</a>
-                <p class="muted">{{ match($tournament->format) { 'sealed' => __('Sealed'), 'commander' => __('Commander'), default => __('Constructed') } }}{{ $tournament->set_name ? ' · '.$tournament->set_name : '' }}</p>
+                <p class="muted">{{ match($tournament->format) { 'sealed' => __('Sealed'), 'commander' => __('Commander'), 'unsanctioned' => __('Unsanctioned'), default => __('Constructed') } }}{{ $tournament->set_name ? ' · '.$tournament->set_name : '' }}</p>
                 <p class="muted">{{ $tournament->group->name }} · {{ $tournament->users_count }} {{ __('Teilnehmende') }}</p>
                 <div class="card-actions">
                     <a class="arena-button" href="{{ route('tournament', $tournament) }}" wire:navigate>{{ __('Turnier öffnen') }}</a>

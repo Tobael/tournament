@@ -2,6 +2,7 @@
 <flux:select wire:model.live="format" label="{{ __('Format') }}">
     <option value="sealed">{{ __('Sealed') }}</option>
     <option value="commander">{{ __('Commander · Multiplayer-Liga') }}</option>
+    <option value="unsanctioned">{{ __('Unsanctioned') }}</option>
     <option value="constructed">{{ __('Constructed / anderes Format') }}</option>
 </flux:select>
 @if($format === 'sealed')
@@ -27,4 +28,16 @@
     <flux:input wire:model="roundLimit" type="number" min="1" max="10" label="{{ __('Anzahl Runden') }}" />
     <p class="muted">{{ __('Alle spielen jede Runde. Automatisch 3–5 Personen pro Tisch, bei nur zwei Teilnehmenden ein Duell. Kleinere Tische verkürzen meist die Wartezeit nach dem Ausscheiden. Keine Freilose. Deckwechsel zwischen den Runden sind frei.') }}</p>
     <p class="muted">{{ __('Sieg: 3 Punkte · Zeitlimit: 1 Punkt pro verbliebener Person · ausgeschieden: 0 Punkte. Bei vereinbartem Remis erhalten alle am Tisch 1 Punkt.') }}</p>
+@endif
+
+@if($format === 'unsanctioned')
+    <flux:input wire:model="roundLimit" type="number" min="1" max="10" label="{{ __('Anzahl Runden') }}" />
+    <flux:input wire:model="unsanctionedBoxes" type="number" min="1" max="10" label="{{ __('Anzahl Unsanctioned-Boxen') }}" />
+    <flux:select wire:model="unsanctionedUnusedPair" label="{{ __('Farbpaar aus der Auslosung nehmen') }}">
+        <option value="">{{ __('Kein festes Farbpaar') }}</option>
+        @foreach(\App\Services\UnsanctionedDraw::PAIRS as $pair)
+            <option value="{{ $pair }}">{{ \App\Services\UnsanctionedDraw::label($pair) }}</option>
+        @endforeach
+    </flux:select>
+    <p class="muted">{{ __('Best-of-three · 3 Punkte für einen Sieg oder ein Freilos · 1 Punkt für ein Remis. Das ausgeloste Deck bleibt für das ganze Turnier.') }}</p>
 @endif

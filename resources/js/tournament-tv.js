@@ -59,7 +59,62 @@ export function setupTournamentTv() {
     let lastDamageAt = -Infinity;
     const transactions = new Map();
     const rankTimers = new Set();
+    const drawOverlay = screen.querySelector('[data-tv-draw-overlay]');
+    let drawEvent;
+    let drawTimeout;
+    let manaTimeout;
     let request;
+    let seenDraws = [];
+    const drawQueue = [];
+    try { seenDraws = JSON.parse(sessionStorage.getItem('tv-mana-reveals') || '[]'); } catch {}
+    if (!Array.isArray(seenDraws)) seenDraws = [];
+
+    function stopDeckDraw() {
+        clearTimeout(drawTimeout);
+        clearTimeout(manaTimeout);
+        drawTimeout = null;
+        drawOverlay.hidden = true;
+        drawOverlay.replaceChildren();
+    }
+
+    function playDeckDraw() {
+        const next = drawQueue.shift();
+        if (!next) return;
+        seenDraws = [...seenDraws.slice(-59), next.revision];
+        try { sessionStorage.setItem('tv-mana-reveals', JSON.stringify(seenDraws)); } catch {}
+        drawOverlay.replaceChildren(next.content);
+        drawOverlay.hidden = false;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            commentary.signal(`mana-${next.color}`);
+        } else {
+            commentary.signal('deck-riffle');
+            manaTimeout = setTimeout(() => commentary.signal(`mana-${next.color}`), 1650);
+        }
+        drawTimeout = setTimeout(() => {
+            stopDeckDraw();
+            playDeckDraw();
+        }, 3300);
+    }
+
+    function queueDeckDraws() {
+        if (!drawOverlay) return;
+        const draws = [...board.querySelectorAll('[data-tv-deck-draw]')];
+        const scoreboard = board.querySelector('[data-tv-scoreboard]');
+        const event = scoreboard?.dataset.event;
+        if (event !== drawEvent || (!draws.length && !scoreboard?.dataset.round) || scoreboard?.dataset.closed === '1') {
+            drawEvent = event;
+            stopDeckDraw();
+            drawQueue.length = 0;
+        }
+
+        for (const draw of draws) {
+            const revision = draw.dataset.tvDeckDraw;
+            const age = Date.now() + clockOffset - Number(draw.dataset.revealedAt);
+            if (age > 30_000 || seenDraws.includes(revision) || drawQueue.some(item => item.revision === revision)) continue;
+            drawQueue.push({ revision, color: draw.dataset.mana, content: draw.content.cloneNode(true) });
+        }
+        if (!drawTimeout) playDeckDraw();
+    }
 
     function fit() {
         for (const viewport of board.querySelectorAll('.tv-fit')) {
@@ -93,6 +148,7 @@ export function setupTournamentTv() {
             top: node.getBoundingClientRect().top, value: node.dataset.tvValue,
         }]));
         board.innerHTML = html;
+        queueDeckDraws();
         commentator.update(readScoreboard(board), announce && connected && document.visibilityState === 'visible');
         for (const state of lifeStates.values()) applyLife(state);
         syncTransactions();
@@ -307,10 +363,13 @@ export function setupTournamentTv() {
         connection.textContent = connected ? 'Live · WebSocket' : t('Live-Verbindung unterbrochen · verbindet erneut');
         connection.classList.toggle('tv-offline', !connected);
     });
+    queueDeckDraws();
     syncTransactions();
     watchLife(screen.dataset.invite);
     window.addEventListener('pagehide', () => {
         stopped = true;
+        clearTimeout(drawTimeout);
+        clearTimeout(manaTimeout);
         commentary.destroy();
         stopBoard();
         stopLife();

@@ -317,3 +317,45 @@ test('TV reports a newly lost game with its own descending cue and named callout
     live.emit('board.changed', 'tv-board', {}); await page.waitForTimeout(200);
     expect(await page.evaluate(() => window.testTones)).toBe(5);
 });
+
+test('TV queues separate mana reveals, plays their cues, and respects reduced motion', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const live = await prepare(page, 'tv', 'en');
+    await page.getByRole('button', { name: 'Enable sound', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.testTones)).toBe(2);
+
+    const overlay = page.locator('[data-tv-draw-overlay]');
+    const templates = fixtures['deck-board'].match(/<template data-tv-deck-draw[\s\S]*?<\/template>/g);
+    const setDraws = draws => {
+        const html = fixtures['deck-board'].replace(/<template data-tv-deck-draw[\s\S]*?<\/template>/g, '');
+        live.board(html + draws.map(({ template, revision, age = 0 }) => template
+            .replace(/data-tv-deck-draw="[^"]+"/, `data-tv-deck-draw="${revision}"`)
+            .replace(/data-revealed-at="[^"]+"/, `data-revealed-at="${Date.now() - age}"`)).join(''));
+        live.emit('board.changed', 'tv-board', {});
+    };
+
+    setDraws([{ template: templates[0], revision: 'stale-draw', age: 60_000 }]);
+    await expect(page.locator('[data-tv-deck-draw="stale-draw"]')).toBeAttached();
+    await expect(overlay).toBeHidden();
+
+    const draws = [{ template: templates[0], revision: 'first-draw' }, { template: templates[1], revision: 'second-draw' }];
+    setDraws(draws);
+    await expect(overlay).toBeVisible();
+    await expect(overlay.locator('.tv-riffle-card')).toHaveCount(12);
+    await expect(overlay.locator('.tv-riffle-card').first()).toHaveCSS('animation-name', 'tv-riffle-card');
+    const first = await overlay.locator('h2').textContent();
+    await expect(overlay.locator('.tv-mana-reveal')).toHaveCSS('opacity', '1');
+    await page.screenshot({ path: '/tmp/unsanctioned-tv-reveal.png' });
+    await expect(overlay.locator('h2')).not.toHaveText(first);
+    await expect(overlay.locator('.tv-mana-reveal')).toHaveCSS('opacity', '1');
+    await expect(overlay).toBeHidden();
+    expect(await page.evaluate(() => window.testTones)).toBeGreaterThan(16);
+
+    setDraws(draws);
+    await expect(overlay).toBeHidden();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    setDraws([...draws, { template: templates[0], revision: 'reshuffle' }]);
+    await expect(overlay).toBeVisible();
+    await expect(overlay.locator('.tv-riffle')).toBeHidden();
+    await expect(overlay.locator('.tv-mana-reveal')).toHaveCSS('opacity', '1');
+});

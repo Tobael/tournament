@@ -26,6 +26,7 @@
                 <div data-tv-player></div>
             </aside>
         </div>
+        <div class="tv-draw-overlay" data-tv-draw-overlay hidden></div>
         <x-table-callout />
         <footer class="tv-footer"><span>{{ __('Ergebnisse & TV-Musik am Handy steuern · Turnierseite öffnen.') }}</span><span data-tv-clock></span></footer>
     </main>

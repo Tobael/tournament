@@ -42,6 +42,8 @@ class Tournament extends Model
         return auth()->check() ? $this->users()->where('user_id', auth()->id())->first() : null;
     }
 
+    protected $attributes = ['unsanctioned_boxes' => 4];
+
     protected $fillable = [
         'name',
         'status',
@@ -52,6 +54,9 @@ class Tournament extends Model
         'scheduled_on',
         'table_preference',
         'round_limit',
+        'unsanctioned_boxes',
+        'unsanctioned_unused_pair',
+        'unsanctioned_draw',
     ];
 
     protected function casts(): array
@@ -59,6 +64,8 @@ class Tournament extends Model
         return [
             'status' => Status::class,
             'round_limit' => 'integer',
+            'unsanctioned_boxes' => 'integer',
+            'unsanctioned_draw' => 'array',
             'scheduled_on' => 'immutable_date',
         ];
     }
@@ -120,10 +127,19 @@ class Tournament extends Model
             });
     }
 
+    public function deckFor(?int $participantId): ?array
+    {
+        return $this->unsanctioned_draw['assignments'][$participantId] ?? null;
+    }
+
     public function allMatchesGenerated(): bool
     {
         if ($this->format === 'commander') {
             return $this->rounds->count() >= $this->round_limit;
+        }
+
+        if ($this->format === 'unsanctioned' && $this->rounds->count() >= $this->round_limit) {
+            return true;
         }
 
         $participantCount = $this->users->count();

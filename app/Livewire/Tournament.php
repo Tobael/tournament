@@ -8,9 +8,11 @@ use App\Models\RoundMatch;
 use App\Services\CommanderTournamentService;
 use App\Services\SwissTournamentService;
 use App\Services\TvMusic;
+use App\Services\UnsanctionedDraw;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -73,17 +75,95 @@ class Tournament extends Component
         $this->modal('finish-tournament')->close();
     }
 
-    public function startNextRound(SwissTournamentService $swissTournamentService, CommanderTournamentService $commanderService): void
+    public function drawUnsanctionedDecks(UnsanctionedDraw $draw): void
+    {
+        $this->updateDeckDraw(function ($state) use ($draw) {
+            abort_if($state !== null, 422);
+
+            return $draw->begin($this->tournament);
+        });
+    }
+
+    public function drawNextColor(UnsanctionedDraw $draw): void
+    {
+        $this->updateDeckDraw(function ($state) use ($draw) {
+            abort_if($state === null, 422);
+
+            return $draw->next($state);
+        });
+    }
+
+    public function startSecondColors(UnsanctionedDraw $draw): void
+    {
+        $this->updateDeckDraw(function ($state) use ($draw) {
+            abort_if($state === null, 422);
+
+            return $draw->beginSecond($state);
+        });
+    }
+
+    public function redrawPlayerColor(int $player, int $slot, string $color, UnsanctionedDraw $draw): void
+    {
+        $this->updateDeckDraw(function ($state) use ($draw, $player, $slot, $color) {
+            $this->checkDrawColor($state, $draw, $player, $slot, $color);
+            abort_if(! auth()->user()?->is_admin && ($state['kept'][$player][$slot] ?? false), 422);
+
+            return $draw->redraw($state, $player);
+        }, $player);
+    }
+
+    public function keepMyDeckColor(int $slot, string $color, UnsanctionedDraw $draw): void
+    {
+        $player = $this->tournament->participant()?->id;
+        abort_if($player === null, 403);
+        $this->updateDeckDraw(function ($state) use ($draw, $player, $slot, $color) {
+            $this->checkDrawColor($state, $draw, $player, $slot, $color);
+            $state['kept'][$player][$slot] = true;
+
+            return $state;
+        }, $player);
+    }
+
+    private function checkDrawColor(?array $state, UnsanctionedDraw $draw, int $player, int $slot, string $color): void
+    {
+        if ($state === null || $draw->redrawSlot($state, $player) !== $slot || $state['colors'][$player][$slot] !== $color) {
+            throw ValidationException::withMessages([
+                'deckDraw' => __('Diese Farbe wurde inzwischen aktualisiert. Prüfe die aktuelle Zuteilung.'),
+            ]);
+        }
+    }
+
+    private function updateDeckDraw(callable $change, ?int $player = null): void
+    {
+        DB::transaction(function () use ($change, $player) {
+            $this->tournament = $this->tournament->newQuery()->lockForUpdate()->findOrFail($this->tournament->id);
+            abort_unless(auth()->user()?->is_admin || ($player !== null && $this->tournament->participant()?->id === $player), 403);
+            abort_unless($this->tournament->format === 'unsanctioned' && $this->tournament->status === Status::OPEN, 422);
+            $this->tournament->update(['unsanctioned_draw' => $change($this->tournament->unsanctioned_draw)]);
+        });
+    }
+
+    public function startNextRound(SwissTournamentService $swissTournamentService, CommanderTournamentService $commanderService, ?string $drawRevision = null): void
     {
         abort_unless(auth()->user()?->is_admin, 403);
 
-        DB::transaction(function () use ($swissTournamentService, $commanderService) {
+        DB::transaction(function () use ($swissTournamentService, $commanderService, $drawRevision) {
             $this->tournament = $this->tournament->newQuery()->lockForUpdate()->findOrFail($this->tournament->id);
             abort_if($this->tournament->status === Status::CLOSED, 422);
             abort_if($this->tournament->currentRound() && ! $this->tournament->currentRound()->isCompleted(), 422);
             abort_if($this->tournament->users()->count() < 2, 422);
             if ($this->tournament->format === 'commander') {
                 abort_if($this->tournament->rounds()->count() >= $this->tournament->round_limit, 422);
+            }
+            if ($this->tournament->format === 'unsanctioned') {
+                abort_if($this->tournament->allMatchesGenerated(), 422);
+                $assigned = array_keys($this->tournament->unsanctioned_draw['assignments'] ?? []);
+                if ($this->tournament->users()->pluck('id')->sort()->values()->all() !== collect($assigned)->sort()->values()->all()) {
+                    throw ValidationException::withMessages(['deckDraw' => __('Lose die Decks für alle Teilnehmenden aus, bevor du die Runde startest.')]);
+                }
+                if ($this->tournament->status === Status::OPEN && $drawRevision !== $this->tournament->unsanctioned_draw['revision']) {
+                    throw ValidationException::withMessages(['deckDraw' => __('Die Auslosung wurde aktualisiert. Prüfe die Decks und starte die Runde erneut.')]);
+                }
             }
             $service = $this->tournament->format === 'commander' ? $commanderService : $swissTournamentService;
             if (! $service->generateNextRound($this->tournament)) {

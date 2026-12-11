@@ -5,6 +5,7 @@ use App\Models\Group;
 use App\Models\Tournament;
 use App\Models\User;
 use App\Services\MatchLife;
+use App\Services\UnsanctionedDraw;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -32,4 +33,21 @@ foreach (['de', 'en'] as $locale) {
     $fixtures['life-'.$locale] = view('match-life', ['tournament' => $event, 'match' => $match, 'state' => $state, 'canControl' => true])->render();
     $fixtures['tv-'.$locale] = view('tournament-tv', ['tournament' => $event, 'standings' => $event->standings(), 'currentRound' => $event->currentRound()])->render();
 }
+$drawEvent = Tournament::create([
+    'name' => 'Unsanctioned Night',
+    'group_id' => $event->group_id,
+    'format' => 'unsanctioned',
+    'status' => Status::OPEN,
+    'round_limit' => 4,
+]);
+foreach (['Tobi', 'Hannah', 'Max', 'Lena', 'Amira', 'Jonas', 'Mika', 'Theo', 'Nora'] as $name) {
+    $drawEvent->users()->create(['user_id' => User::factory()->create(['name' => $name])->id]);
+}
+$draws = app(UnsanctionedDraw::class);
+$drawEvent->update(['unsanctioned_draw' => $draws->next($draws->begin($drawEvent))]);
+$fixtures['deck-board'] = view('partials.tv-board', [
+    'tournament' => $drawEvent,
+    'standings' => $drawEvent->standings(),
+    'currentRound' => null,
+])->render();
 echo json_encode($fixtures, JSON_THROW_ON_ERROR);

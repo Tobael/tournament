@@ -32,7 +32,7 @@ class ParticipantController extends Controller
         ]);
         $token = Str::random(64);
         $participant = DB::transaction(function () use ($tournament, $data, $token) {
-            $tournament->refresh();
+            $tournament = $tournament->newQuery()->lockForUpdate()->findOrFail($tournament->id);
             abort_unless($tournament->status === Status::OPEN, 422);
             if ($existing = $tournament->participant()) {
                 return $existing;
@@ -49,6 +49,9 @@ class ParticipantController extends Controller
             ]);
             $participant = $tournament->users()->create(['user_id' => $user->id]);
             $participant->forceFill(['recovery_hash' => hash('sha256', $token)])->save();
+            if ($tournament->format === 'unsanctioned' && $tournament->unsanctioned_draw) {
+                $tournament->update(['unsanctioned_draw' => null]);
+            }
 
             return $participant;
         });

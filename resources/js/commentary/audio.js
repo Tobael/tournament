@@ -65,6 +65,12 @@ export function createTableAudio({ host = globalThis, document = host.document, 
         if (!ready()) return false;
         const sequences = {
             score: [[659.25, 0], [987.77, .09]],
+            'deck-riffle': [[95, 0], [112, .075], [86, .14], [139, .22], [167, .27], [115, .31], [190, .345]],
+            'mana-W': [[523.25, 0], [783.99, .08], [1046.5, .15]],
+            'mana-U': [[440, 0], [659.25, .085], [880, .18]],
+            'mana-B': [[130.81, 0], [155.56, .10], [261.63, .22]],
+            'mana-R': [[196, 0], [293.66, .05], [392, .115], [587.33, .18]],
+            'mana-G': [[261.63, 0], [392, .09], [523.25, .2]],
             'rank-up': [[523.25, 0], [659.25, .09], [783.99, .18], [1046.5, .3]],
             defeat: [[293.66, 0], [220, .13], [146.83, .28]],
             turnaround: [[293.66, 0], [220, .13], [146.83, .26], [523.25, .6], [659.25, .69], [783.99, .78], [1046.5, .9]],
@@ -78,7 +84,7 @@ export function createTableAudio({ host = globalThis, document = host.document, 
             for (const [frequency, offset] of sequences[kind] || sequences.score) {
                 const source = context.createOscillator();
                 const gain = context.createGain();
-                source.type = kind === 'hit' || kind === 'critical' ? 'triangle' : 'sine';
+                source.type = ['hit', 'critical', 'deck-riffle', 'mana-R'].includes(kind) ? 'triangle' : 'sine';
                 source.frequency.value = frequency;
                 gain.gain.setValueAtTime(0, start + offset);
                 gain.gain.linearRampToValueAtTime(prefs.volume * .13, start + offset + .008);
