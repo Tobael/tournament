@@ -4,8 +4,8 @@ use App\Enums\Status;
 use App\Models\Group;
 use App\Models\Tournament;
 use App\Models\User;
+use App\Services\JumpstartDraw;
 use App\Services\MatchLife;
-use App\Services\UnsanctionedDraw;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -36,15 +36,16 @@ foreach (['de', 'en'] as $locale) {
 $drawEvent = Tournament::create([
     'name' => 'Unsanctioned Night',
     'group_id' => $event->group_id,
-    'format' => 'unsanctioned',
+    'format' => 'jumpstart',
     'status' => Status::OPEN,
     'round_limit' => 4,
 ]);
 foreach (['Tobi', 'Hannah', 'Max', 'Lena', 'Amira', 'Jonas', 'Mika', 'Theo', 'Nora'] as $name) {
     $drawEvent->users()->create(['user_id' => User::factory()->create(['name' => $name])->id]);
 }
-$draws = app(UnsanctionedDraw::class);
-$drawEvent->update(['unsanctioned_draw' => $draws->next($draws->begin($drawEvent))]);
+$draws = app(JumpstartDraw::class);
+$firstDraw = $draws->begin($drawEvent);
+$drawEvent->update(['unsanctioned_draw' => $draws->next($draws->accept($firstDraw, $firstDraw['pending']['player']))]);
 $fixtures['deck-board'] = view('partials.tv-board', [
     'tournament' => $drawEvent,
     'standings' => $drawEvent->standings(),

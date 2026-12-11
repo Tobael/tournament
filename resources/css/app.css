@@ -237,6 +237,18 @@ h1 { font-weight: 700; letter-spacing: -1.6px; }
 .tv-toolbar { flex: none; }
 .tv-brand { font-size: 23px; font-weight: 700; white-space: nowrap; }
 .tv-brand span { color: var(--arena-green); margin-left: 8px; }
+.tv-tournament-picker { display: flex; align-items: center; gap: .45rem; color: var(--arena-muted); font-size: 13px; }
+.tv-tournament-picker select {
+    min-height: 36px;
+    width: clamp(9rem, 19vw, 19rem);
+    padding: .3rem .6rem;
+    color: #f5eefc;
+    background: #191420;
+    border: 1px solid #5b486e;
+    border-radius: .45rem;
+    color-scheme: dark;
+}
+.tv-tournament-picker select:focus-visible { outline: 2px solid var(--arena-green); outline-offset: 2px; }
 .tv-toolbar > p,.tv-footer { color: var(--arena-muted); font-size: 13px; }
 .tv-toolbar .tv-offline { color: #ffc780; }
 .tv-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 1.5vw; }
@@ -582,12 +594,12 @@ h1 { font-weight: 700; letter-spacing: -1.6px; }
 @media (prefers-reduced-motion: reduce) { .tv-standing.tv-rank-riser { animation: none; } }
 
 
-.unsanctioned-organizer { display: grid; gap: .75rem; margin-block: 1.25rem; }
-.unsanctioned-packing { display: grid; gap: .5rem; margin-block-start: .75rem; }
-.unsanctioned-packing li, .deck-color-decision { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+.half-deck-organizer { display: grid; gap: .75rem; margin-block: 1.25rem; }
+.half-deck-packing { display: grid; gap: .5rem; margin-block-start: .75rem; }
+.half-deck-packing li, .deck-color-decision { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
 .deck-color-decision { margin-block: .8rem; }
-.unsanctioned-pair { display: flex; flex-wrap: wrap; gap: .25em; font-weight: 650; }
-.unsanctioned-color {
+.half-deck-pair { display: flex; flex-wrap: wrap; gap: .25em; font-weight: 650; }
+.half-deck-color {
     display: inline-flex;
     align-items: center;
     gap: .35em;
@@ -599,12 +611,12 @@ h1 { font-weight: 700; letter-spacing: -1.6px; }
     line-height: 1.35;
 }
 .mana-symbol { width: 1.2em; height: 1.2em; color: var(--mana, #f0dfab); flex: none; }
-:is(.unsanctioned-color, .tv-draw-stage, .mana-symbol)[data-color="U"] { --mana: #82d8ff; }
-:is(.unsanctioned-color, .tv-draw-stage, .mana-symbol)[data-color="B"] { --mana: #d7b6ff; }
-:is(.unsanctioned-color, .tv-draw-stage, .mana-symbol)[data-color="R"] { --mana: #ff9a87; }
-:is(.unsanctioned-color, .tv-draw-stage, .mana-symbol)[data-color="G"] { --mana: #b6e796; }
-.tv-duel .unsanctioned-pair { margin-block-start: .18em; }
-.tv-duel > strong:last-child .unsanctioned-pair { justify-content: flex-end; }
+:is(.half-deck-color, .tv-draw-stage, .mana-symbol)[data-color="U"] { --mana: #82d8ff; }
+:is(.half-deck-color, .tv-draw-stage, .mana-symbol)[data-color="B"] { --mana: #d7b6ff; }
+:is(.half-deck-color, .tv-draw-stage, .mana-symbol)[data-color="R"] { --mana: #ff9a87; }
+:is(.half-deck-color, .tv-draw-stage, .mana-symbol)[data-color="G"] { --mana: #b6e796; }
+.tv-duel .half-deck-pair { margin-block-start: .18em; }
+.tv-duel > strong:last-child .half-deck-pair { justify-content: flex-end; }
 
 .tv-draw-roster { display: grid; gap: .4em; }
 .tv-draw-roster li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .2em .5em; padding: .35em .6em; background: #171721; border: 1px solid #e5bb7736; border-radius: .35em; }
@@ -694,3 +706,22 @@ h1 { font-weight: 700; letter-spacing: -1.6px; }
     .tv-riffle, .tv-mana-reveal::before, .tv-mana-reveal::after { display: none; }
     .tv-mana-reveal { animation: none; }
 }
+
+.deck-decision-notice {
+    position: fixed;
+    inset-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+    inset-block-end: max(1rem, env(safe-area-inset-bottom));
+    z-index: 45;
+    display: grid;
+    gap: .65rem;
+    max-width: 32rem;
+    margin-inline: auto;
+    padding: 1rem 1.15rem;
+    border: 1px solid #e5bb77;
+    border-radius: .85rem;
+    color: #fff4e0;
+    background: #261b34;
+    box-shadow: 0 .65rem 2rem #100b19d0;
+}
+.deck-decision-notice h2 { margin-block-end: .35rem; font-size: 1.1rem; font-weight: 750; }
+.deck-decision-notice .deck-color-decision { margin: 0; align-items: center; }

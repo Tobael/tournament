@@ -111,3 +111,22 @@ test('TV defeat and rank gain cues have distinct descending and ascending notes'
     assert.deepEqual(notes, [523.25, 659.25, 783.99, 1046.5]);
     notes.length = 0; audio.signal('turnaround'); assert.equal(notes.length, 7); audio.destroy();
 });
+
+test('the first TV cue resumes a suspended, previously unlocked context without running a soundcheck', async () => {
+    const b = browser();
+    const Base = b.host.AudioContext;
+    let context;
+    b.host.AudioContext = class extends Base {
+        constructor() { super(); context = this; }
+        resume() { this.state = 'running'; return Promise.resolve(); }
+    };
+    const audio = createTableAudio({ host: b.host, settings: { clips: false } });
+    assert.equal(audio.signal('mana-G'), false);
+    await audio.activate();
+    context.state = 'suspended';
+
+    assert.equal(audio.signal('mana-G'), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(b.calls.filter(call => call[0] === 'tone'), [['tone', 0], ['tone', .09], ['tone', .2]]);
+    audio.destroy();
+});

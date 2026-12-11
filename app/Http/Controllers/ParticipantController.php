@@ -49,7 +49,7 @@ class ParticipantController extends Controller
             ]);
             $participant = $tournament->users()->create(['user_id' => $user->id]);
             $participant->forceFill(['recovery_hash' => hash('sha256', $token)])->save();
-            if ($tournament->format === 'unsanctioned' && $tournament->unsanctioned_draw) {
+            if ($tournament->format === 'jumpstart' && $tournament->unsanctioned_draw) {
                 $tournament->update(['unsanctioned_draw' => null]);
             }
 

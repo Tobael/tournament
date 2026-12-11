@@ -7,6 +7,15 @@
             <a href="{{ $tournament ? route('play', $tournament->invite_token) : route('home', ['home' => 1]) }}" class="tv-brand" data-tv-event-link>{{ __('Arcane Table') }} <span>{{ __('TV') }}</span></a>
             <p data-tv-connection role="status">{{ $tournament?->status === \App\Enums\Status::CLOSED ? __('Endstand') : 'Live · WebSocket' }}{{ ($automatic ?? false) ? __(' · Automatische Turnierwahl') : '' }}</p>
             <div class="tv-controls">
+                <label class="tv-tournament-picker">
+                    <span>{{ __('Turnier') }}</span>
+                    <select data-tv-picker>
+                        @foreach($tvChoices ?? [] as $choice)
+                            <option value="{{ $choice['url'] }}" data-state-url="{{ $choice['stateUrl'] }}" data-automatic="{{ $choice['automatic'] ? '1' : '0' }}"
+                                @selected(($automatic ?? false) ? $choice['automatic'] : $choice['stateUrl'] === route('play.tv.state', $tournament->invite_token))>{{ $choice['label'] }}</option>
+                        @endforeach
+                    </select>
+                </label>
                 <x-table-commentary-controls /><x-language-switch />
                 <button type="button" class="utility-button" data-tv-music-toggle aria-expanded="false" aria-controls="tv-music">{{ __('Musik / Video') }}</button>
                 <button type="button" class="utility-button" data-tv-video-toggle aria-pressed="false">{{ __('Livestream groß') }}</button>

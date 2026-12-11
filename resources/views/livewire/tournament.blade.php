@@ -11,10 +11,10 @@
     $isOrganizer = auth()->user()?->is_admin;
     $canControlTv = $participant && \App\Models\Tournament::forTv()?->id === $tournament->id;
     $isCommander = $tournament->format === 'commander';
-    $isUnsanctioned = $tournament->format === 'unsanctioned';
+    $isJumpstart = $tournament->format === 'jumpstart';
     $deckDraw = $tournament->unsanctioned_draw;
-    $drawService = $isUnsanctioned ? app(\App\Services\UnsanctionedDraw::class) : null;
-    $startFirstRoundAction = $isUnsanctioned && isset($deckDraw['assignments'])
+    $drawService = $isJumpstart ? app(\App\Services\JumpstartDraw::class) : null;
+    $startFirstRoundAction = $isJumpstart && isset($deckDraw['assignments'])
         ? sprintf("startNextRound('%s')", $deckDraw['revision'])
         : 'startNextRound';
 @endphp
@@ -34,13 +34,13 @@
     </div>
     <p class="muted" data-round-connection role="status">{{ __('Live-Verbindung wird aufgebaut …') }}</p>
     <section class="page-intro">
-        <x-set-visual :code="$tournament->format === 'sealed' ? $tournament->set_code : null" :name="$tournament->set_name" variant="background" :context="'background-'.$tournament->id">
+        <x-set-visual :code="$tournament->set_code" :name="$tournament->set_name" variant="background" :context="'background-'.$tournament->id">
         <p class="eyebrow">{{ $tournament->group->name }} · {{ $tournament->users->count() }} {{ __('TEILNEHMENDE') }}</p>
         <h1>{{ $tournament->name }}</h1>
         @if($tournament->scheduled_on)
             <p class="event-date"> <time datetime="{{ $tournament->scheduled_on->format('Y-m-d') }}">{{ $tournament->scheduled_on->format('d.m.Y') }}</time> {{ __('· Euer Spielabend') }}</p>
         @endif
-        <p class="event-format">{{ match($tournament->format) { 'sealed' => __('Sealed'), 'commander' => __('Commander'), 'unsanctioned' => __('Unsanctioned'), default => __('Constructed') } }}{{ $tournament->set_name ? ' · '.$tournament->set_name : '' }}</p>
+        <p class="event-format">{{ $tournament->formatLabel() }}{{ $tournament->set_name ? ' · '.$tournament->set_name : '' }}</p>
         @if($isCommander)
             <p class="muted">{{ $tournament->round_limit }} {{ __('Runden ·') }} {{ match($tournament->table_preference) { 'small' => 'Möglichst 3 Personen pro Tisch', 'large' => 'Möglichst 5 Personen pro Tisch', default => 'Möglichst 4 Personen pro Tisch' } }} {{ __('· keine Freilose') }}</p>
             @if($tournament->status === Status::OPEN && $tournament->users->count() >= 2)
@@ -54,6 +54,29 @@
 
     @if($tournament->status === Status::CLOSED)
         <x-winner-celebration :tournament="$tournament" />
+    @endif
+
+    @if($participant && $deckDraw && $tournament->status === Status::OPEN && ($slot = $drawService->pendingSlot($deckDraw, $participant->id)) !== null)
+        @php
+            $assignedColor = $deckDraw['colors'][$participant->id][$slot];
+        @endphp
+        <section class="deck-decision-notice" aria-labelledby="deck-decision-title" wire:key="deck-decision-{{ $deckDraw['revision'] }}">
+            <div aria-live="polite">
+                <h2 id="deck-decision-title">{{ $slot === 0 ? __('Deine erste Farbe') : __('Deine zweite Farbe') }}</h2>
+                <x-half-deck-pair :colors="[$assignedColor]" />
+            </div>
+            <div class="deck-color-decision">
+                <flux:button variant="primary" wire:click="acceptDeckColor({{ $participant->id }}, {{ $slot }}, '{{ $assignedColor }}')" wire:loading.attr="disabled">{{ __('Akzeptieren') }}</flux:button>
+                @if($drawService->redrawPlan($deckDraw, $participant->id))
+                    <flux:button wire:click="redrawPlayerColor({{ $participant->id }}, {{ $slot }}, '{{ $assignedColor }}')" wire:loading.attr="disabled">{{ __('Mischen') }}</flux:button>
+                @elseif($drawService->hasRedrawn($deckDraw, $participant->id))
+                    <small>{{ __('Du hast bereits einmal neu gemischt.') }}</small>
+                @else
+                    <small>{{ __('Keine passende neue Farbe verfügbar.') }}</small>
+                @endif
+            </div>
+            @error('deckDraw') <p role="alert">{{ $message }}</p> @enderror
+        </section>
     @endif
 
     <nav class="event-navigation" role="tablist" aria-label="{{ __('Im Turnier') }}"
@@ -92,26 +115,9 @@
         <section id="my-match" class="my-match">
             <p class="eyebrow">{{ __('DEIN SPIEL ·') }} {{ $participant->user->name }}</p>
             @if($deck = $tournament->deckFor($participant->id))
-                <p>{{ __('Dein Deck') }} <x-unsanctioned-pair :deck="$deck" /></p>
+                <p>{{ __('Dein Deck') }} <x-half-deck-pair :deck="$deck" /></p>
             @elseif($colors = $deckDraw['colors'][$participant->id] ?? [])
-                <p>{{ __('Deine ausgelosten Farben') }} <x-unsanctioned-pair :colors="$colors" /></p>
-            @endif
-            @if($deckDraw && $tournament->status === Status::OPEN && ($slot = $drawService->redrawSlot($deckDraw, $participant->id)) !== null)
-                <div class="deck-color-decision">
-                    @if($deckDraw['kept'][$participant->id][$slot] ?? false)
-                        <p role="status">{{ __('Farbe bestätigt') }}</p>
-                    @else
-                        <flux:button wire:click="keepMyDeckColor({{ $slot }}, '{{ $deckDraw['colors'][$participant->id][$slot] }}')" wire:loading.attr="disabled">{{ __('Farbe behalten') }}</flux:button>
-                        @if($drawService->redrawPlan($deckDraw, $participant->id))
-                            <flux:button wire:click="redrawPlayerColor({{ $participant->id }}, {{ $slot }}, '{{ $deckDraw['colors'][$participant->id][$slot] }}')" wire:loading.attr="disabled">{{ __('Meine Farbe neu mischen') }}</flux:button>
-                        @else
-                            <small>{{ __('Keine passende neue Farbe verfügbar.') }}</small>
-                        @endif
-                    @endif
-                    @if(!$isOrganizer)
-                        @error('deckDraw') <p role="alert">{{ $message }}</p> @enderror
-                    @endif
-                </div>
+                <p>{{ __('Deine ausgelosten Farben') }} <x-half-deck-pair :colors="$colors" /></p>
             @endif
             @if($myMatch && $isCommander)
                 <h2>{{ __('Dein Tisch') }} {{ $currentRound->matches->values()->search(fn ($match) => $match->id === $myMatch->id) + 1 }} {{ __('· Runde') }} {{ $currentRound->round }} / {{ $tournament->round_limit }}</h2>
@@ -124,7 +130,7 @@
                 @endif
             @elseif($myMatch)
                 @if(!$myMatch->player_b_id)
-                    <h2>{{ __('Diese Runde hast du ein Freilos.') }}</h2><p>{{ $isUnsanctioned ? __('3 Punkte für dich. Die nächste Runde erscheint automatisch hier.') : __('2:0 für dich. Die nächste Runde erscheint automatisch hier.') }}</p>
+                    <h2>{{ __('Diese Runde hast du ein Freilos.') }}</h2><p>{{ $isJumpstart ? __('3 Punkte für dich. Die nächste Runde erscheint automatisch hier.') : __('2:0 für dich. Die nächste Runde erscheint automatisch hier.') }}</p>
                 @else
                     @php
                         $isPlayerA = $myMatch->player_a_id === $participant->id;
@@ -195,17 +201,19 @@
             </details>
             <p class="muted">{{ __('Diesen Link mit den Teilnehmenden teilen') }}</p>
             <x-share-link :url="route('play', $tournament->invite_token)" label="{{ __('Event-Link') }}" share />
-            @if($isUnsanctioned)
-                <section class="unsanctioned-organizer">
+            @if($isJumpstart)
+                <section class="half-deck-organizer">
                     <h3>{{ __('Deckauslosung') }}</h3>
                     @if($tournament->status === Status::OPEN && $tournament->users->count() >= 2)
                         <p class="muted">{{ __('Öffne die TV-Ansicht und aktiviere dort den Ton. Lose eine Farbe pro Person aus.') }}</p>
                         <div class="card-actions">
                             <a class="utility-button" href="{{ route('play.tv', $tournament->invite_token) }}" target="_blank" rel="noopener">{{ __('TV-Ansicht öffnen') }}</a>
                             @if(!$deckDraw)
-                                <flux:button variant="primary" wire:click="drawUnsanctionedDecks" wire:loading.attr="disabled">{{ __('Deckauslosung auf dem TV starten') }}</flux:button>
+                                <flux:button variant="primary" wire:click="beginDeckDraw" wire:loading.attr="disabled">{{ __('Deckauslosung auf dem TV starten') }}</flux:button>
                             @elseif($deckDraw['stage'] === 'review')
                                 <flux:button variant="primary" wire:click="startSecondColors" wire:loading.attr="disabled">{{ __('Zweite Farben auslosen') }}</flux:button>
+                            @elseif(isset($deckDraw['pending']))
+                                <p role="status">{{ __('Warte auf :name', ['name' => $tournament->users->find($deckDraw['pending']['player'])?->user->name]) }}</p>
                             @elseif(in_array($deckDraw['stage'], ['first', 'second'], true))
                                 @php
                                     $nextSlot = $deckDraw['stage'] === 'first' ? 0 : 1;
@@ -217,29 +225,20 @@
                     @endif
                     @error('deckDraw') <p class="notice" role="alert">{{ $message }}</p> @enderror
                     @if($deckDraw)
-                        @if($deckDraw['stage'] === 'review')
-                            <p>{{ __('Erste Farben prüfen und bei Bedarf neu mischen. Danach starten die zweiten Farben.') }}</p>
-                        @endif
-                        @if($tournament->status === Status::OPEN && in_array($deckDraw['stage'], ['review', 'complete'], true))
-                            @php
-                                $reviewSlot = $deckDraw['stage'] === 'review' ? 0 : 1;
-                                $confirmedCount = collect($deckDraw['kept'] ?? [])->filter(fn ($slots) => $slots[$reviewSlot] ?? false)->count();
-                            @endphp
-                            <small>{{ __('Farbe bestätigt: :count von :total', ['count' => $confirmedCount, 'total' => count($deckDraw['players'])]) }}</small>
-                        @endif
                         <details open>
                             <summary>{{ isset($deckDraw['assignments']) ? __('Decks zusammenstellen') : __('Ausgeloste Farben') }}</summary>
-                            <ul class="unsanctioned-packing">
+                            <ul class="half-deck-packing">
                                 @foreach($deckDraw['players'] as $id)
                                     <li wire:key="draw-player-{{ $id }}">
                                         <strong>{{ $tournament->users->find($id)?->user->name }}</strong>
-                                        <x-unsanctioned-pair :deck="$tournament->deckFor($id)" :colors="$deckDraw['colors'][$id] ?? []" show-boxes />
-                                        @if($tournament->status === Status::OPEN && ($slot = $drawService->redrawSlot($deckDraw, $id)) !== null)
-                                            @if($deckDraw['kept'][$id][$slot] ?? false)<small>{{ __('Farbe bestätigt') }}</small>@endif
+                                        <x-half-deck-pair :deck="$tournament->deckFor($id)" :colors="$deckDraw['colors'][$id] ?? []" show-boxes />
+                                        @if($tournament->status === Status::OPEN && ($slot = $drawService->pendingSlot($deckDraw, $id)) !== null)
+                                            @php
+                                                $assignedColor = $deckDraw['colors'][$id][$slot];
+                                            @endphp
+                                            <flux:button size="sm" wire:click="acceptDeckColor({{ $id }}, {{ $slot }}, '{{ $assignedColor }}')" wire:loading.attr="disabled">{{ __('Akzeptieren') }}</flux:button>
                                             @if($drawService->redrawPlan($deckDraw, $id))
-                                                <flux:button size="sm" wire:click="redrawPlayerColor({{ $id }}, {{ $slot }}, '{{ $deckDraw['colors'][$id][$slot] }}')" wire:loading.attr="disabled">{{ __('Neu mischen') }}</flux:button>
-                                            @else
-                                                <small>{{ __('Keine passende neue Farbe verfügbar.') }}</small>
+                                                <flux:button size="sm" wire:click="redrawPlayerColor({{ $id }}, {{ $slot }}, '{{ $assignedColor }}')" wire:loading.attr="disabled">{{ __('Mischen') }}</flux:button>
                                             @endif
                                         @endif
                                     </li>
@@ -250,15 +249,15 @@
                 </section>
             @endif
             <div class="card-actions">
-                @if($tournament->status === Status::OPEN && $tournament->users->count() >= 2 && (!$isUnsanctioned || isset($deckDraw['assignments'])))
-                    <flux:button variant="primary" wire:click="{{ $startFirstRoundAction }}" wire:loading.attr="disabled">{{ $isUnsanctioned ? __('Decks fixieren und erste Runde starten') : __('Erste Runde starten') }}</flux:button>
+                @if($tournament->status === Status::OPEN && $tournament->users->count() >= 2 && (!$isJumpstart || isset($deckDraw['assignments'])))
+                    <flux:button variant="primary" wire:click="{{ $startFirstRoundAction }}" wire:loading.attr="disabled">{{ $isJumpstart ? __('Decks fixieren und erste Runde starten') : __('Erste Runde starten') }}</flux:button>
                 @elseif($tournament->status === Status::OPEN && $tournament->users->count() < 2)
                     <p class="muted">{{ __('Zum Start werden mindestens zwei Teilnehmende benötigt.') }}</p>
                 @elseif($tournament->status === Status::IN_PROGRESS)
                     @if($currentRound?->isCompleted() && !$tournament->allMatchesGenerated() && !$hideNextRoundButton)
                         <flux:button variant="primary" wire:click="startNextRound" wire:loading.attr="disabled">{{ __('Nächste Runde starten') }}</flux:button>
                     @endif
-                    @if(($isCommander || $isUnsanctioned) && $currentRound?->isCompleted() && $currentRound->round >= $tournament->round_limit)
+                    @if(($isCommander || $isJumpstart) && $currentRound?->isCompleted() && $currentRound->round >= $tournament->round_limit)
                         <p class="muted">{{ __('Alle') }} {{ $tournament->round_limit }} {{ __('Runden sind gespielt. Zeit für die Siegerehrung!') }}</p>
                     @endif
                     <flux:button wire:click="openFinishModal">{{ __('Turnier beenden') }}</flux:button>
@@ -267,11 +266,11 @@
         </section>
     @endif
 
-    @if($tournament->format === 'sealed' && $tournament->set_code)
+    @if($tournament->set_code)
         <x-set-card-tools :code="$tournament->set_code" :name="$tournament->set_name" />
     @endif
 
-        @if(!$participant && !$isOrganizer && !($tournament->format === 'sealed' && $tournament->set_code))
+        @if(!$participant && !$isOrganizer && !$tournament->set_code)
             <p class="muted">{{ __('Hier findest du als Teilnehmer deinen Rückkehr-Link und die Musiksteuerung.') }}</p>
         @endif
     </div>
@@ -292,7 +291,7 @@
                         <x-commander-table :match="$match" :number="$loop->iteration" :active="$match->isLifeCounterActive($tournament)" :can-report="$isOrganizer || ($participant && $match->players->contains('id', $participant->id))" />
                     @else
                     <div id="match-{{ $match->id }}" class="match-card">
-                    <div class="match-row"><span>{{ $match->playerA->user->name }}<x-unsanctioned-pair :deck="$tournament->deckFor($match->player_a_id)" /></span><strong>{{ $match->result === RoundMatchResult::DRAW ? __('Remis') : ($match->result?->value ?? ($match->game_wins ? ($match->game_wins[$match->player_a_id] ?? 0).'–'.($match->game_wins[$match->player_b_id] ?? 0) : 'vs.')) }}</strong><span>{{ $match->playerB?->user->name ?? __('Freilos') }}<x-unsanctioned-pair :deck="$tournament->deckFor($match->player_b_id)" /></span></div>
+                    <div class="match-row"><span>{{ $match->playerA->user->name }}<x-half-deck-pair :deck="$tournament->deckFor($match->player_a_id)" /></span><strong>{{ $match->result === RoundMatchResult::DRAW ? __('Remis') : ($match->result?->value ?? ($match->game_wins ? ($match->game_wins[$match->player_a_id] ?? 0).'–'.($match->game_wins[$match->player_b_id] ?? 0) : 'vs.')) }}</strong><span>{{ $match->playerB?->user->name ?? __('Freilos') }}<x-half-deck-pair :deck="$tournament->deckFor($match->player_b_id)" /></span></div>
                     @if($match->isLifeCounterActive($tournament))
                         <p><a class="text-link" href="{{ route('play.life', [$tournament->invite_token, $match->id]) }}">{{ __('Lebenszähler öffnen') }}</a></p>
                         <x-match-timer :match="$match" />

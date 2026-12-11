@@ -127,6 +127,16 @@ class Tournament extends Model
             });
     }
 
+    public function formatLabel(): string
+    {
+        return match ($this->format) {
+            'sealed' => __('Sealed'),
+            'commander' => __('Commander'),
+            'jumpstart' => __('Jumpstart'),
+            default => __('Constructed'),
+        };
+    }
+
     public function deckFor(?int $participantId): ?array
     {
         return $this->unsanctioned_draw['assignments'][$participantId] ?? null;
@@ -138,7 +148,7 @@ class Tournament extends Model
             return $this->rounds->count() >= $this->round_limit;
         }
 
-        if ($this->format === 'unsanctioned' && $this->rounds->count() >= $this->round_limit) {
+        if ($this->format === 'jumpstart' && $this->rounds->count() >= $this->round_limit) {
             return true;
         }
 

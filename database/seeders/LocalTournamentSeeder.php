@@ -28,30 +28,34 @@ class LocalTournamentSeeder extends Seeder
                     'password' => 'local-dev-password',
                 ]);
             $players = collect([$organizer]);
-            foreach (['Alex', 'Sam', 'Kim', 'Robin', 'Charlie', 'Jamie', 'Morgan'] as $index => $name) {
+            foreach (['Alex', 'Sam', 'Kim', 'Robin', 'Charlie', 'Jamie', 'Morgan', 'Taylor'] as $index => $name) {
                 $players->push(User::firstOrCreate(['email' => 'local-player-'.$index.'@tournament.test'], [
                     'name' => $name, 'password' => 'local-dev-password', 'is_admin' => false,
                 ]));
             }
             $group = Group::firstOrCreate(['name' => 'Lokale Testrunde']);
-            foreach ([['commander', 3], ['commander', 4], ['commander', 5], ['sealed', 4]] as [$format, $count]) {
+            foreach ([['commander', 3], ['commander', 4], ['commander', 5], ['sealed', 4], ['jumpstart', 9]] as [$format, $count]) {
                 $name = 'Lokaler Test · '.ucfirst($format).' · '.$count.' Personen';
+                $isJumpstart = $format === 'jumpstart';
                 // Re-running preserves games and counters; app:seed-local --reset rebuilds them.
                 if (Tournament::where('group_id', $group->id)->where('name', $name)->exists()) {
                     continue;
                 }
                 $event = Tournament::create([
                     'name' => $name, 'group_id' => $group->id, 'format' => $format,
-                    'status' => Status::OPEN, 'table_preference' => 'balanced', 'round_limit' => 3,
+                    'status' => Status::OPEN, 'table_preference' => 'balanced', 'round_limit' => $isJumpstart ? 4 : 3,
+                    'set_code' => $isJumpstart ? 'und' : null, 'set_name' => $isJumpstart ? 'Unsanctioned' : null,
                     'scheduled_on' => today()->format('Y-m-d'),
                 ]);
                 foreach ($players->take($count) as $player) {
                     $event->users()->create(['user_id' => $player->id]);
                 }
-                ($format === 'commander' ? $commander : $swiss)->generateNextRound($event);
-                $event->update(['status' => Status::IN_PROGRESS]);
+                if (! $isJumpstart) {
+                    ($format === 'commander' ? $commander : $swiss)->generateNextRound($event);
+                    $event->update(['status' => Status::IN_PROGRESS]);
+                }
             }
-            $this->command?->info('Local fixtures ready: Commander with 3, 4 and 5 players; Sealed with 4 players. Organizer '.$organizer->email.' is seated in all four.');
+            $this->command?->info('Local fixtures ready: Commander with 3, 4 and 5 players; Sealed with 4 players; Jumpstart with 9 players ready for the draw. Organizer '.$organizer->email.' is seated in all five.');
         });
     }
 }

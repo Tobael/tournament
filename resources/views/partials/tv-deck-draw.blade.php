@@ -11,7 +11,7 @@
         </div>
         <div class="tv-mana-reveal">
             <x-mana-symbol :color="$reveal['color']" />
-            <strong>{{ \App\Services\UnsanctionedDraw::color($reveal['color']) }}</strong>
+            <strong>{{ \App\Services\JumpstartDraw::color($reveal['color']) }}</strong>
         </div>
     </div>
 </div>

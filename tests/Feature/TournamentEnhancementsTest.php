@@ -98,5 +98,7 @@ test('sealed is the default and a selected set is validated and saved by name', 
     expect($event->set_name)->toBe('Test Set');
     $this->get(route('play', $event->invite_token))->assertSee('Test Set');
     Livewire::test(Tournaments::class)->call('openEditModal', $event->id)->set('format', 'constructed')->call('editTournament')->assertHasNoErrors();
+    expect($event->refresh()->set_code)->toBe('tst');
+    Livewire::test(Tournaments::class)->call('openEditModal', $event->id)->set('setCode', '')->call('editTournament')->assertHasNoErrors();
     expect($event->refresh()->set_code)->toBeNull();
 });

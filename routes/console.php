@@ -58,4 +58,4 @@ Artisan::command('app:seed-local {--reset : Rebuild only the generated local dem
     $this->table(['ID', 'Turnier', 'Personen'], $events->map(fn ($event) => [$event->id, $event->name, $event->users_count])->all());
 
     return 0;
-})->purpose('Seed local Commander and Sealed demo tournaments with the organizer seated');
+})->purpose('Seed local Commander, Sealed and Jumpstart demo tournaments with the organizer seated');

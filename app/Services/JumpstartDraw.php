@@ -6,7 +6,7 @@ use App\Models\Tournament;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-class UnsanctionedDraw
+class JumpstartDraw
 {
     public const PAIRS = ['WU', 'WB', 'WR', 'WG', 'UB', 'UR', 'UG', 'BR', 'BG', 'RG'];
 
@@ -48,14 +48,17 @@ class UnsanctionedDraw
     public function next(array $draw): array
     {
         abort_unless(in_array($draw['stage'], ['first', 'second'], true), 422);
+        if (isset($draw['pending'])) {
+            throw ValidationException::withMessages([
+                'deckDraw' => __('Die aktuelle Person muss zuerst ihre Farbe akzeptieren oder neu mischen.'),
+            ]);
+        }
         $slot = $draw['stage'] === 'first' ? 0 : 1;
         $player = array_find($draw['players'], fn ($id) => ! isset($draw['colors'][$id][$slot]));
-        $draw = $this->reveal($draw, $player, $slot);
-        if (! array_any($draw['players'], fn ($id) => ! isset($draw['colors'][$id][$slot]))) {
-            $draw['stage'] = $slot === 0 ? 'review' : 'complete';
-        }
+        abort_if($player === null, 422);
+        $draw['pending'] = ['player' => $player, 'slot' => $slot];
 
-        return $this->packCompleted($draw);
+        return $this->reveal($draw, $player, $slot);
     }
 
     public function beginSecond(array $draw): array
@@ -66,21 +69,20 @@ class UnsanctionedDraw
         return $this->next($draw);
     }
 
-    public function redrawSlot(array $draw, int $player): ?int
+    public function pendingSlot(array $draw, int $player): ?int
     {
-        $slot = match ($draw['stage']) {
-            'review' => 0,
-            'second', 'complete' => 1,
-            default => null,
-        };
+        return ($draw['pending']['player'] ?? null) === $player ? $draw['pending']['slot'] : null;
+    }
 
-        return $slot !== null && isset($draw['colors'][$player][$slot]) ? $slot : null;
+    public function hasRedrawn(array $draw, int $player): bool
+    {
+        return count($draw['used'][$player] ?? []) > count($draw['colors'][$player] ?? []);
     }
 
     public function redrawPlan(array $draw, int $player): ?array
     {
-        $slot = $this->redrawSlot($draw, $player);
-        if ($slot === null) {
+        $slot = $this->pendingSlot($draw, $player);
+        if ($slot === null || $this->hasRedrawn($draw, $player)) {
             return null;
         }
 
@@ -90,19 +92,32 @@ class UnsanctionedDraw
         return $this->plan($fixed, $draw['pairs'], $draw['boxes'], $draw['used']);
     }
 
+    public function accept(array $draw, int $player): array
+    {
+        $slot = $this->pendingSlot($draw, $player);
+        abort_if($slot === null, 422);
+        unset($draw['pending']);
+
+        if (! array_any($draw['players'], fn ($id) => ! isset($draw['colors'][$id][$slot]))) {
+            $draw['stage'] = $slot === 0 ? 'review' : 'complete';
+        }
+
+        return $this->packCompleted($draw);
+    }
+
     public function redraw(array $draw, int $player): array
     {
         $plan = $this->redrawPlan($draw, $player);
         if ($plan === null) {
             throw ValidationException::withMessages([
-                'deckDraw' => __('Für diese Person ist keine neue Farbe verfügbar, die zu allen übrigen Zuteilungen passt.'),
+                'deckDraw' => $this->hasRedrawn($draw, $player)
+                    ? __('Du hast bereits einmal neu gemischt.')
+                    : __('Für diese Person ist keine neue Farbe verfügbar, die zu allen übrigen Zuteilungen passt.'),
             ]);
         }
         $draw['plan'] = $plan;
-        $slot = $this->redrawSlot($draw, $player);
-        unset($draw['kept'][$player][$slot]);
 
-        return $this->packCompleted($this->reveal($draw, $player, $slot));
+        return $this->accept($this->reveal($draw, $player, $this->pendingSlot($draw, $player)), $player);
     }
 
     private function reveal(array $draw, int $player, int $slot): array

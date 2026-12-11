@@ -5,8 +5,8 @@ namespace App\Livewire;
 use App\Enums\Status;
 use App\Models\Group;
 use App\Models\Tournament;
+use App\Services\JumpstartDraw;
 use App\Services\MagicSetCatalog;
-use App\Services\UnsanctionedDraw;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -24,7 +24,7 @@ class Tournaments extends Component
     #[Validate('required|string|max:255')]
     public string $name;
 
-    #[Validate('required|in:sealed,constructed,commander,unsanctioned')]
+    #[Validate('required|in:sealed,constructed,commander,jumpstart')]
     public string $format = 'sealed';
 
     public string $setCode = '';
@@ -39,24 +39,24 @@ class Tournaments extends Component
     public int $roundLimit = 3;
 
     #[Validate('required|integer|min:1|max:10')]
-    public int $unsanctionedBoxes = 4;
+    public int $deckBoxes = 4;
 
-    public string $unsanctionedUnusedPair = '';
+    public string $excludedPair = '';
 
     public function updatedFormat(): void
     {
-        if ($this->format === 'unsanctioned') {
+        if ($this->format === 'jumpstart') {
             $this->roundLimit = 4;
         }
     }
 
-    private function unsanctionedSettings(): array
+    private function halfDeckSettings(): array
     {
-        $this->validate(['unsanctionedUnusedPair' => ['nullable', Rule::in(UnsanctionedDraw::PAIRS)]]);
+        $this->validate(['excludedPair' => ['nullable', Rule::in(JumpstartDraw::PAIRS)]]);
 
         return [
-            'unsanctioned_boxes' => $this->unsanctionedBoxes,
-            'unsanctioned_unused_pair' => $this->unsanctionedUnusedPair ?: null,
+            'unsanctioned_boxes' => $this->deckBoxes,
+            'unsanctioned_unused_pair' => $this->excludedPair ?: null,
         ];
     }
 
@@ -65,7 +65,7 @@ class Tournaments extends Component
 
     private function setDetails(): array
     {
-        if ($this->format !== 'sealed' || $this->setCode === '') {
+        if ($this->setCode === '') {
             return ['format' => $this->format, 'set_code' => null, 'set_name' => null];
         }
         $sets = app(MagicSetCatalog::class)->sets();
@@ -134,7 +134,7 @@ class Tournaments extends Component
     {
         abort_unless(auth()->user()?->is_admin, 403);
 
-        $this->reset(['name', 'format', 'setCode', 'scheduledDate', 'selectedTournament', 'tablePreference', 'roundLimit', 'unsanctionedBoxes', 'unsanctionedUnusedPair']);
+        $this->reset(['name', 'format', 'setCode', 'scheduledDate', 'selectedTournament', 'tablePreference', 'roundLimit', 'deckBoxes', 'excludedPair']);
         $this->sets = app(MagicSetCatalog::class)->sets();
         $this->modal('create-tournament')->show();
     }
@@ -149,7 +149,7 @@ class Tournaments extends Component
             'name' => $this->name,
             'scheduled_on' => $this->scheduledDate ?: null,
             ...$this->setDetails(),
-            ...$this->unsanctionedSettings(),
+            ...$this->halfDeckSettings(),
             'table_preference' => $this->tablePreference,
             'round_limit' => $this->roundLimit,
             'status' => Status::OPEN,
@@ -157,7 +157,7 @@ class Tournaments extends Component
         ]);
 
         $this->modal('create-tournament')->close();
-        $this->reset(['name', 'format', 'setCode', 'scheduledDate', 'selectedTournament', 'tablePreference', 'roundLimit', 'unsanctionedBoxes', 'unsanctionedUnusedPair']);
+        $this->reset(['name', 'format', 'setCode', 'scheduledDate', 'selectedTournament', 'tablePreference', 'roundLimit', 'deckBoxes', 'excludedPair']);
     }
 
     public function deleteTournament(): void
@@ -177,7 +177,7 @@ class Tournaments extends Component
         $this->validate();
         DB::transaction(function () {
             $this->selectedTournament = $this->selectedTournament->newQuery()->lockForUpdate()->findOrFail($this->selectedTournament->id);
-            $settings = $this->unsanctionedSettings();
+            $settings = $this->halfDeckSettings();
             $drawSettingsChanged = $this->format !== $this->selectedTournament->format
                 || $settings['unsanctioned_boxes'] !== $this->selectedTournament->unsanctioned_boxes
                 || $settings['unsanctioned_unused_pair'] !== $this->selectedTournament->unsanctioned_unused_pair;
@@ -186,8 +186,8 @@ class Tournaments extends Component
                     'format' => [Rule::in([$this->selectedTournament->format])],
                     'tablePreference' => [Rule::in([$this->selectedTournament->table_preference])],
                     'roundLimit' => [Rule::in([$this->selectedTournament->round_limit])],
-                    'unsanctionedBoxes' => [Rule::in([$this->selectedTournament->unsanctioned_boxes])],
-                    'unsanctionedUnusedPair' => [Rule::in([$this->selectedTournament->unsanctioned_unused_pair ?? ''])],
+                    'deckBoxes' => [Rule::in([$this->selectedTournament->unsanctioned_boxes])],
+                    'excludedPair' => [Rule::in([$this->selectedTournament->unsanctioned_unused_pair ?? ''])],
                 ], ['in' => __('Format und Rundeneinstellungen können nach dem Start nicht geändert werden.')]);
             }
             $this->selectedTournament->update([
@@ -229,8 +229,8 @@ class Tournaments extends Component
         $this->format = $tournament->format;
         $this->tablePreference = $tournament->table_preference;
         $this->roundLimit = $tournament->round_limit;
-        $this->unsanctionedBoxes = $tournament->unsanctioned_boxes;
-        $this->unsanctionedUnusedPair = $tournament->unsanctioned_unused_pair ?? '';
+        $this->deckBoxes = $tournament->unsanctioned_boxes;
+        $this->excludedPair = $tournament->unsanctioned_unused_pair ?? '';
         $this->setCode = $tournament->set_code ?? '';
         $this->sets = app(MagicSetCatalog::class)->sets();
         if ($tournament->set_code && ! collect($this->sets)->contains('code', $tournament->set_code)) {

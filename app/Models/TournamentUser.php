@@ -41,7 +41,7 @@ class TournamentUser extends Model
             ->reduce(function (int $carry, RoundMatch $match) {
                 $index = $match->player_a_id == $this->id ? 0 : 1;
 
-                $points = $this->tournament->format === 'unsanctioned'
+                $points = $this->tournament->format === 'jumpstart'
                     ? $match->result?->toMatchPoints()
                     : $match->result?->toPoints();
 

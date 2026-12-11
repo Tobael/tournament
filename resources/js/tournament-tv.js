@@ -43,7 +43,9 @@ export function setupTournamentTv() {
     const player = screen.querySelector('[data-tv-player]');
     const message = screen.querySelector('[data-tv-music-message]');
     let musicRevision;
-    const automatic = screen.dataset.automatic === '1';
+    const picker = screen.querySelector('[data-tv-picker]');
+    let pickerChoices;
+    let selectionChanged = false;
     let clockOffset = Number(screen.dataset.serverTime) - Date.now();
     let closed = screen.dataset.closed === '1';
     let wakeLock;
@@ -148,8 +150,8 @@ export function setupTournamentTv() {
             top: node.getBoundingClientRect().top, value: node.dataset.tvValue,
         }]));
         board.innerHTML = html;
-        queueDeckDraws();
         commentator.update(readScoreboard(board), announce && connected && document.visibilityState === 'visible');
+        queueDeckDraws();
         for (const state of lifeStates.values()) applyLife(state);
         syncTransactions();
         syncDamageCommentators();
@@ -167,32 +169,65 @@ export function setupTournamentTv() {
             }
         }
     }
+    function syncChoices(choices) {
+        if (!picker || !Array.isArray(choices)) return;
+        const signature = JSON.stringify(choices);
+        if (signature === pickerChoices) return;
+        pickerChoices = signature;
+        const options = choices.map(choice => {
+            const option = new Option(choice.label, choice.url);
+            option.dataset.stateUrl = choice.stateUrl;
+            option.dataset.automatic = choice.automatic ? '1' : '0';
+            option.selected = choice.stateUrl === screen.dataset.stateUrl;
+            return option;
+        });
+        picker.replaceChildren(...options);
+    }
+
+    function changeTournament() {
+        const option = picker.selectedOptions[0];
+        if (!option?.dataset.stateUrl || option.dataset.stateUrl === screen.dataset.stateUrl) return;
+
+        screen.dataset.stateUrl = option.dataset.stateUrl;
+        screen.dataset.automatic = option.dataset.automatic;
+        selectionChanged = true;
+        pendingAnnounce = false;
+        request?.abort();
+        history.replaceState(history.state, '', option.value);
+        commentary.clear();
+        void refresh();
+    }
+    picker?.addEventListener('change', changeTournament);
+
     async function refresh(announce = false) {
         announce = announce === true && connected && document.visibilityState === 'visible';
         if (stopped) return;
         if (refreshing) { refreshPending = true; pendingAnnounce ||= announce; return; }
         refreshing = true;
         request = new AbortController();
+        const stateUrl = screen.dataset.stateUrl;
         const timeout = setTimeout(() => request.abort(), 15000);
         try {
-            const response = await fetch(screen.dataset.stateUrl, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: request.signal });
+            const response = await fetch(stateUrl, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: request.signal });
             if (!response.ok) throw new Error('Refresh failed');
             const data = await response.json();
             if (typeof data.html !== 'string' || !Number.isFinite(data.serverTime) || typeof data.closed !== 'boolean') throw new Error('Invalid state');
-            if (stopped) return;
+            if (stopped || screen.dataset.stateUrl !== stateUrl) return;
             clockOffset = data.serverTime - Date.now();
-            update(data.html, announce || pendingAnnounce);
+            update(data.html, !selectionChanged && (announce || pendingAnnounce));
             pendingAnnounce = false;
+            selectionChanged = false;
+            syncChoices(data.choices);
             syncMusic(data.music);
             closed = data.closed;
             watchLife(data.invite);
             if (data.title) document.title = data.title;
             if (data.playUrl) screen.querySelector('[data-tv-event-link]').href = data.playUrl;
             connection.textContent = !connected ? t('Live-Verbindung unterbrochen · verbindet erneut') : closed ? t('Endstand · Turnier beendet') : 'Live · WebSocket';
-            if (automatic) connection.textContent += t(' · Automatische Turnierwahl');
+            if (screen.dataset.automatic === '1') connection.textContent += t(' · Automatische Turnierwahl');
             connection.classList.toggle('tv-offline', !connected);
         } catch {
-            if (!stopped) {
+            if (!stopped && screen.dataset.stateUrl === stateUrl) {
                 connection.textContent = t('Stand konnte nicht geladen werden · Neu laden oder auf Verbindung warten');
                 connection.classList.add('tv-offline');
             }
@@ -368,6 +403,7 @@ export function setupTournamentTv() {
     watchLife(screen.dataset.invite);
     window.addEventListener('pagehide', () => {
         stopped = true;
+        picker?.removeEventListener('change', changeTournament);
         clearTimeout(drawTimeout);
         clearTimeout(manaTimeout);
         commentary.destroy();

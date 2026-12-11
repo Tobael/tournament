@@ -4,8 +4,8 @@
     $draw = $tournament->unsanctioned_draw;
 @endphp
 <header class="tv-event" data-tv-scoreboard data-event="{{ $tournament->id }}" data-round="{{ $currentRound?->round }}" data-closed="{{ $closed ? '1' : '0' }}">
-    <div><p class="eyebrow">{{ $tournament->group->name }} · {{ $tournament->users->count() }} {{ __('TEILNEHMENDE ·') }} {{ $commander ? 'COMMANDER' : strtoupper($tournament->format) }}</p><h1>{{ $tournament->name }}</h1></div>
-    <div class="tv-round-label">{{ $closed ? __('Turnier beendet') : ($currentRound ? __('Runde ').$currentRound->round.(($commander || $tournament->format === 'unsanctioned') ? ' / '.$tournament->round_limit : '') : __('Anmeldung läuft')) }}
+    <div><p class="eyebrow">{{ $tournament->group->name }} · {{ $tournament->users->count() }} {{ __('TEILNEHMENDE ·') }} {{ strtoupper($tournament->formatLabel()) }}</p><h1>{{ $tournament->name }}</h1></div>
+    <div class="tv-round-label">{{ $closed ? __('Turnier beendet') : ($currentRound ? __('Runde ').$currentRound->round.(($commander || $tournament->format === 'jumpstart') ? ' / '.$tournament->round_limit : '') : __('Anmeldung läuft')) }}
         @if($tournament->set_name)<small>{{ $tournament->set_name }}</small>@endif
         @if($tournament->scheduled_on)<small>{{ $tournament->scheduled_on->format('d.m.Y') }}</small>@endif
     </div>
@@ -62,7 +62,7 @@
                             @endforeach
                         </div>
                     @else
-                        <div class="tv-duel"><strong>{{ $match->playerA?->user->name }}<x-unsanctioned-pair :deck="$tournament->deckFor($match->player_a_id)" /></strong><b>{{ $match->result?->label() ?? 'vs.' }}</b><strong>{{ $match->playerB?->user->name ?? __('Freilos') }}<x-unsanctioned-pair :deck="$tournament->deckFor($match->player_b_id)" /></strong></div>
+                        <div class="tv-duel"><strong>{{ $match->playerA?->user->name }}<x-half-deck-pair :deck="$tournament->deckFor($match->player_a_id)" /></strong><b>{{ $match->result?->label() ?? 'vs.' }}</b><strong>{{ $match->playerB?->user->name ?? __('Freilos') }}<x-half-deck-pair :deck="$tournament->deckFor($match->player_b_id)" /></strong></div>
                     @endif
                     @endif
                     @if($counterActive)
@@ -71,7 +71,7 @@
                             @foreach($life['players'] as $seat)
                                 @php($maxDamage = max([0, ...array_values($seat['damage'])]))
                                 <div class="{{ $seat['life'] <= 0 || $maxDamage >= 21 ? 'life-lethal' : '' }}" data-tv-life-player="{{ $seat['id'] }}">
-                                    <span>{{ $seat['name'] }}<x-unsanctioned-pair :deck="$tournament->deckFor($seat['id'])" /></span><strong><b data-tv-life-total>{{ $seat['life'] }}</b></strong><output class="tv-life-transaction" data-tv-life-transaction aria-live="polite"></output>
+                                    <span>{{ $seat['name'] }}<x-half-deck-pair :deck="$tournament->deckFor($seat['id'])" /></span><strong><b data-tv-life-total>{{ $seat['life'] }}</b></strong><output class="tv-life-transaction" data-tv-life-transaction aria-live="polite"></output>
                                     @if($commander)<small data-tv-life-damage>{{ $maxDamage ? 'CMDR '.$maxDamage.'/21' : '' }}</small>@endif
                                 </div>
                             @endforeach
@@ -84,7 +84,7 @@
                         @foreach($draw['players'] as $id)
                             <li>
                                 <strong>{{ $tournament->users->find($id)?->user->name }}</strong>
-                                <x-unsanctioned-pair :colors="$draw['colors'][$id] ?? []" />
+                                <x-half-deck-pair :colors="$draw['colors'][$id] ?? []" />
                             </li>
                         @endforeach
                     </ol>

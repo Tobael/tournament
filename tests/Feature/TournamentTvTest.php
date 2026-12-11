@@ -82,7 +82,34 @@ test('automatic TV selects the newest running event before a newer non-running e
     $next->update(['name' => 'New evening', 'status' => Status::IN_PROGRESS]);
     $this->getJson(route('tv.state'))->assertJsonPath('closed', false)->assertJsonPath('title', 'New evening · TV · Arcane Table');
     // The old invitation-specific TV URL remains pinned to that event.
-    $this->get(route('play.tv', $old->invite_token))->assertSee('Older running')->assertDontSee('New evening');
+    $pinned = $this->get(route('play.tv', $old->invite_token))->assertOk();
+    expect($pinned->getContent())->toContain('<h1>Older running</h1>')->not->toContain('<h1>New evening</h1>');
+});
+
+test('the TV selector offers automatic and watched events to guests, and every event to organizers', function () {
+    [$private] = tvEvent();
+    $private->update(['name' => 'Invite only']);
+    [$visible] = tvEvent();
+    $visible->update(['name' => 'Visible event', 'status' => Status::IN_PROGRESS]);
+    [$alternate] = tvEvent();
+    $alternate->update(['name' => 'Second event']);
+
+    $this->get(route('tv'))->assertOk()
+        ->assertSee('data-tv-picker', false)
+        ->assertSee('value="'.route('tv').'"', false)
+        ->assertSee('value="'.route('play.tv', $visible->invite_token).'"', false)
+        ->assertDontSee($private->invite_token)
+        ->assertDontSee($alternate->invite_token);
+
+    $this->get(route('play.tv', $alternate->invite_token))->assertOk();
+    $choices = $this->getJson(route('tv.state'))->assertOk()->json('choices');
+    expect(array_column($choices, 'url'))->toBe([
+        route('tv'), route('play.tv', $alternate->invite_token), route('play.tv', $visible->invite_token),
+    ]);
+    $this->get(route('play.tv', $alternate->invite_token))->assertSee('data-automatic="0"', false);
+
+    $this->actingAs(User::factory()->admin()->create())
+        ->get(route('tv'))->assertOk()->assertSee('value="'.route('play.tv', $private->invite_token).'"', false);
 });
 
 test('automatic TV breaks matching creation timestamps by newest ID and ignores scheduled dates', function () {

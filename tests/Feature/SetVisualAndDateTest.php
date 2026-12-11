@@ -76,3 +76,36 @@ test('event dates can be saved, validated, edited, sorted and cleared', function
     Livewire::test(Tournaments::class)->call('openEditModal', $event->id)->set('scheduledDate', '')->call('editTournament')->assertHasNoErrors();
     expect($event->refresh()->scheduled_on)->toBeNull();
 });
+
+test('Jumpstart and other formats can select a set for previews and event pictures', function () {
+    Http::fake(['api.scryfall.com/sets' => Http::response(['data' => [
+        ['code' => 'und', 'name' => 'Unsanctioned', 'set_type' => 'funny', 'digital' => false, 'released_at' => '2020-02-29'],
+        ['code' => 'jmp', 'name' => 'Jumpstart', 'set_type' => 'draft_innovation', 'digital' => false, 'released_at' => '2020-07-17'],
+    ]])]);
+    $this->actingAs(User::factory()->admin()->create());
+    $form = Livewire::test(Tournaments::class)->call('openCreateModal')->set('name', 'Half-deck night')
+        ->set('format', 'jumpstart')->set('setCode', 'und')->assertSee('data-set-visual', false);
+    $form->call('createTournament')->assertHasNoErrors();
+
+    $event = Tournament::firstOrFail();
+    expect($event->format)->toBe('jumpstart');
+    expect($event->set_name)->toBe('Unsanctioned');
+    $this->get(route('play', $event->invite_token))->assertOk()->assertSee('data-set-visual', false)->assertSee('Karten &amp; Werte', false);
+    $this->get(route('tournaments'))->assertOk()->assertSee('data-set-visual', false);
+    $form->call('openEditModal', $event->id)->set('format', 'commander')->set('setCode', 'jmp')
+        ->call('editTournament')->assertHasNoErrors();
+    expect($event->refresh()->set_code)->toBe('jmp');
+    $this->get(route('play', $event->invite_token))->assertOk()->assertSee('data-set-visual', false);
+});
+
+test('existing Unsanctioned events become Jumpstart and retain their draw', function () {
+    $event = Tournament::factory()->for(Group::factory())->create([
+        'format' => 'unsanctioned', 'unsanctioned_draw' => ['revision' => 'recorded-draw'],
+    ]);
+
+    (require database_path('migrations/2026_12_11_000001_use_jumpstart_format_for_half_deck_events.php'))->up();
+
+    expect($event->refresh()->format)->toBe('jumpstart');
+    expect($event->set_code)->toBe('und');
+    expect($event->unsanctioned_draw)->toBe(['revision' => 'recorded-draw']);
+});

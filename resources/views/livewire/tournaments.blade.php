@@ -15,11 +15,11 @@
         @forelse ($this->tournaments as $tournament)
             <article class="event-card">
                 <div class="card-top"><span class="status-pill {{ strtolower($tournament->status->name) }}">{{ match($tournament->status) { App\Enums\Status::OPEN => __('Anmeldung offen'), App\Enums\Status::IN_PROGRESS => __('Wird gespielt'), default => __('Beendet') } }}</span><span class="muted">{{ $tournament->scheduled_on?->format('d.m.Y') ?? __('Termin offen') }}</span></div>
-                @if($tournament->format === 'sealed' && $tournament->set_code)
+                @if($tournament->set_code)
                     <x-set-visual :code="$tournament->set_code" :name="$tournament->set_name" :context="'card-'.$tournament->id" />
                 @endif
                 <a class="event-title" href="{{ route('tournament', $tournament) }}" wire:navigate>{{ $tournament->name }}</a>
-                <p class="muted">{{ match($tournament->format) { 'sealed' => __('Sealed'), 'commander' => __('Commander'), 'unsanctioned' => __('Unsanctioned'), default => __('Constructed') } }}{{ $tournament->set_name ? ' · '.$tournament->set_name : '' }}</p>
+                <p class="muted">{{ $tournament->formatLabel() }}{{ $tournament->set_name ? ' · '.$tournament->set_name : '' }}</p>
                 <p class="muted">{{ $tournament->group->name }} · {{ $tournament->users_count }} {{ __('Teilnehmende') }}</p>
                 <div class="card-actions">
                     <a class="arena-button" href="{{ route('tournament', $tournament) }}" wire:navigate>{{ __('Turnier öffnen') }}</a>

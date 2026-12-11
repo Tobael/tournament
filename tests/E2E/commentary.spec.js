@@ -17,8 +17,11 @@ async function prepare(page, kind = 'life', lang = 'de', audioSupport = true, in
         if (!audioSupport) { window.AudioContext = undefined; window.webkitAudioContext = undefined; return; }
         const originalTone = AudioContext.prototype.createOscillator;
         AudioContext.prototype.createOscillator = function () { window.testTones++; return originalTone.call(this); };
-        const originalSample = AudioContext.prototype.createBufferSource;
-        AudioContext.prototype.createBufferSource = function () { window.testSamples++; return originalSample.call(this); };
+        const originalSampleStart = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            if (this.buffer?.length > 1) window.testSamples++;
+            return originalSampleStart.apply(this, args);
+        };
     }, { audioSupport });
     let state = { ...structuredClone(fixtures.state), serverTime: Date.now() - initialLag };
     const freshPage = fixtures[`${kind}-${lang}`].replaceAll(String(fixtures.state.serverTime), String(state.serverTime));
@@ -53,8 +56,17 @@ async function prepare(page, kind = 'life', lang = 'de', audioSupport = true, in
         await route.fulfill({ json: state });
     });
     let html = fixtures[`tv-${lang}`].match(/<div class="tv-board" data-tv-board>([\s\S]*?)<\/div>\s*<aside id="tv-music"/)[1];
-    const data = () => ({ html, invite: new URL(state.returnUrl).pathname.split('/')[2], closed: false, serverTime: Date.now(), music: { revision: null, url: null } });
-    await page.route('**/tv/state', route => route.fulfill({ json: data() }));
+    let choices;
+    const eventBoards = new Map();
+    const data = path => ({
+        html: eventBoards.get(path) ?? html,
+        invite: new URL(state.returnUrl).pathname.split('/')[2],
+        closed: false,
+        serverTime: Date.now(),
+        music: { revision: null, url: null },
+        choices,
+    });
+    await page.route('**/tv/state', route => route.fulfill({ json: data(new URL(route.request().url()).pathname) }));
     await page.goto('/commentary-fixture');
     await expect.poll(() => channels.size).toBeGreaterThan(0);
     await expect(page.locator('[data-life-connection], [data-tv-connection]')).toBeAttached();
@@ -65,6 +77,8 @@ async function prepare(page, kind = 'life', lang = 'de', audioSupport = true, in
         state: () => structuredClone(state), writes, latency(ms) { delay = ms; }, fail() { failNext = true; },
         emit(event, channel, payload) { for (const socket of sockets) socket.send(JSON.stringify({ event, channel, data: JSON.stringify(payload) })); },
         board(htmlValue) { html = htmlValue; },
+        picker(options) { choices = options; },
+        eventBoard(path, htmlValue) { eventBoards.set(path, htmlValue); },
     };
 }
 
@@ -358,4 +372,35 @@ test('TV queues separate mana reveals, plays their cues, and respects reduced mo
     await expect(overlay).toBeVisible();
     await expect(overlay.locator('.tv-riffle')).toBeHidden();
     await expect(overlay.locator('.tv-mana-reveal')).toHaveCSS('opacity', '1');
+});
+
+test('the TV selector pins an event and returns to automatic without reloading the display', async ({ page }) => {
+    const live = await prepare(page, 'tv', 'en');
+    await page.locator('[data-tv-audio-enable]').click();
+    const originalTitle = await page.locator('[data-tv-scoreboard] h1').textContent();
+    const origin = new URL(page.url()).origin;
+    const automatic = origin + '/tv';
+    const alternate = origin + '/play/pinned-fixture/tv';
+    const initialUrl = await page.locator('[data-tv]').getAttribute('data-state-url');
+    const choices = [
+        { url: automatic, stateUrl: initialUrl, label: 'Automatic', automatic: true },
+        { url: alternate, stateUrl: alternate + '/state', label: 'Alternate tournament', automatic: false },
+    ];
+    const html = await page.locator('[data-tv-board]').innerHTML();
+    live.eventBoard('/play/pinned-fixture/tv/state', html.replace(originalTitle, 'Alternate tournament'));
+    live.picker(choices);
+    live.emit('board.changed', 'tv-board', {});
+    const picker = page.getByRole('combobox', { name: 'Tournament' });
+    await expect(picker.locator('option')).toHaveCount(2);
+    await expect(picker).toHaveValue(automatic);
+
+    await picker.selectOption(alternate);
+    await expect(page).toHaveURL(alternate);
+    await expect(page.locator('[data-tv-scoreboard] h1')).toHaveText('Alternate tournament');
+    await expect(page.locator('[data-tv-audio-prompt]')).toBeHidden();
+
+    await picker.selectOption(automatic);
+    await expect(page).toHaveURL(automatic);
+    await expect(page.locator('[data-tv-scoreboard] h1')).toHaveText(originalTitle);
+    await expect(page.locator('[data-tv-audio-prompt]')).toBeHidden();
 });

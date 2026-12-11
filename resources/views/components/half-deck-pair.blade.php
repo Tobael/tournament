@@ -1,10 +1,10 @@
 @props(['deck' => null, 'colors' => [], 'showBoxes' => false])
 @if($deck || $colors)
-    <span class="unsanctioned-pair">
+    <span class="half-deck-pair">
         @foreach($deck ? str_split($deck['pair']) : $colors as $color)
-            <span class="unsanctioned-color" data-color="{{ $color }}">
+            <span class="half-deck-color" data-color="{{ $color }}">
                 <x-mana-symbol :color="$color" />
-                {{ \App\Services\UnsanctionedDraw::color($color) }}@if($showBoxes && $deck) · {{ __('Box') }} {{ chr(64 + $deck['boxes'][$color]) }}@endif
+                {{ \App\Services\JumpstartDraw::color($color) }}@if($showBoxes && $deck) · {{ __('Box') }} {{ chr(64 + $deck['boxes'][$color]) }}@endif
             </span>
         @endforeach
     </span>

@@ -11,6 +11,7 @@ export function createTableAudio({ host = globalThis, document = host.document, 
     };
     let context;
     let activated = false;
+    let primed = false;
     let destroyed = false;
     const active = new Set();
     const buffers = new Map();
@@ -42,6 +43,24 @@ export function createTableAudio({ host = globalThis, document = host.document, 
         loading.set(id, job);
         return job;
     }
+    function primeOutput() {
+        if (primed || !context.createBuffer) return;
+        // Silk and WebKit can leave the destination idle until a source starts inside a gesture.
+        try {
+            const silence = context.createBufferSource();
+            silence.buffer = context.createBuffer(1, 1, context.sampleRate);
+            silence.connect(context.destination);
+            silence.onended = () => silence.disconnect();
+            silence.start();
+            primed = true;
+        } catch { /* The regular sound path still works on browsers without buffer support. */ }
+    }
+    function resumeOutput() {
+        if (!context || context.state === 'closed') return Promise.resolve(false);
+        if (context.state === 'running') return Promise.resolve(true);
+        try { return Promise.resolve(context.resume()).then(() => context.state === 'running').catch(() => false); }
+        catch { return Promise.resolve(false); }
+    }
     function activate() {
         if (!visible() || !prefs.enabled) return Promise.resolve(false);
         let resumed = Promise.resolve(false);
@@ -51,8 +70,8 @@ export function createTableAudio({ host = globalThis, document = host.document, 
                 context = new AudioContext({ latencyHint: 'interactive' });
                 context.addEventListener?.('statechange', changed);
             }
-            resumed = context?.state === 'running' ? Promise.resolve(true)
-                : context && context.state !== 'closed' ? context.resume().then(() => context.state === 'running').catch(() => false) : Promise.resolve(false);
+            resumed = resumeOutput();
+            if (context) primeOutput();
             // Preload after user activation; playback never waits in a stale-event queue.
             if (!activated && prefs.clips) for (const id of Object.keys(SOUND_CLIPS)) void preload(id);
         } catch { /* Popups work without audio support. */ }
@@ -114,6 +133,14 @@ export function createTableAudio({ host = globalThis, document = host.document, 
             return true;
         } catch { return tone(fallback); }
     }
+    function recoverAndPlay(id, fallback) {
+        if (ready()) return play(id, fallback);
+        if (!visible() || !activated || !prefs.enabled || prefs.volume <= 0 || !context) return false;
+        // A TV browser can suspend an already unlocked context between effects.
+        const expires = performance.now() + 450;
+        void resumeOutput().then(ok => { if (ok && performance.now() < expires) play(id, fallback); });
+        return true;
+    }
     function set(values) {
         for (const key of ['enabled', 'clips', 'popups']) if (key in values) prefs[key] = Boolean(values[key]);
         if ('volume' in values) prefs.volume = Math.max(0, Math.min(1, Number(values.volume) || 0));
@@ -128,7 +155,7 @@ export function createTableAudio({ host = globalThis, document = host.document, 
         get settings() { return { ...prefs }; },
         get activated() { return activated && context?.state === 'running'; },
         get supported() { return Boolean(host.AudioContext || host.webkitAudioContext); },
-        activate, set, play, preload, signal: kind => play(null, kind), prepare: () => prefs.enabled && prefs.clips && Promise.all(Object.keys(SOUND_CLIPS).map(preload)), chime: () => tone('score'), stop,
+        activate, set, play: (id, fallback = 'hit') => recoverAndPlay(id, fallback), preload, signal: kind => recoverAndPlay(null, kind), prepare: () => prefs.enabled && prefs.clips && Promise.all(Object.keys(SOUND_CLIPS).map(preload)), chime: () => tone('score'), stop,
         destroy() {
             stop(); destroyed = true;
             for (const controller of requests) controller.abort();
@@ -214,20 +241,22 @@ export function setupCommentary(root, { scope }) {
     const test = async () => {
         const current = ++generation;
         const id = sample.value;
-        audio.set({ enabled: true, clips: true }); audio.activate();
-        await audio.preload(id);
-        if (current !== generation) return;
+        audio.set({ enabled: true, clips: true });
+        const activation = audio.activate();
+        const [ready] = await Promise.all([activation, audio.preload(id)]);
+        if (current !== generation || !ready) return;
         show({ id, title: SOUND_CLIPS[id].title, detail: t('Soundcheck'), badge: '♪', sound: id, tone: 'hit' }, true);
     };
     const gesture = event => {
-        if (event.isTrusted === false || event.target.closest?.('[data-commentary-controls], [data-tv-audio-enable]') || (event.type === 'keydown' && !['Enter', ' ', 'Select'].includes(event.key) && event.keyCode !== 13)) return;
+        if (event.isTrusted === false || event.target.closest?.('[data-commentary-controls], [data-tv-audio-enable]') || ((event.type === 'keydown' || event.type === 'keyup') && !['Enter', ' ', 'Select'].includes(event.key) && event.keyCode !== 13)) return;
         audio.activate();
     };
     const testButton = controls.querySelector('[data-commentary-test]');
     toggle.addEventListener('click', toggleAudio); clips.addEventListener('change', onClips);
     popups.addEventListener('change', onPopups); volume.addEventListener('input', onVolume);
     testButton.addEventListener('click', test);
-    for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) gestureTarget.addEventListener(type, gesture, true);
+    const activationEvents = ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup'];
+    for (const type of activationEvents) gestureTarget.addEventListener(type, gesture, true);
     const hidden = () => { if (document.visibilityState === 'hidden') { generation++; clearPopup(); } };
     document.addEventListener('visibilitychange', hidden);
     tvEnable?.addEventListener('click', enableTvAudio);
@@ -239,7 +268,7 @@ export function setupCommentary(root, { scope }) {
         destroy() {
             generation++; clearPopup(); audio.destroy();
             document.removeEventListener('visibilitychange', hidden);
-            for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) gestureTarget.removeEventListener(type, gesture, true);
+            for (const type of activationEvents) gestureTarget.removeEventListener(type, gesture, true);
             toggle.removeEventListener('click', toggleAudio); clips.removeEventListener('change', onClips);
             popups.removeEventListener('change', onPopups); volume.removeEventListener('input', onVolume);
             testButton.removeEventListener('click', test);
